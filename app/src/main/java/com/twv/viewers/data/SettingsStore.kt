@@ -48,6 +48,9 @@ interface SettingsStore {
     val streamTags: Flow<List<String>>
     /** Показывать в списке владельца канала, когда он сам смотрит свой стрим. По умолчанию нет. */
     val showOwner: Flow<Boolean>
+    /** Сколько проходов подряд зритель должен отсутствовать, чтобы затемниться (потом ещё один — и удаление). Только на устройстве. */
+    val fadeAfterMisses: Flow<Int>
+    suspend fun setFadeAfterMisses(n: Int)
     /** Свои вкладки главной страницы (после «Избранное» и «Онлайн»). */
     val streamTabs: Flow<List<StreamTab>>
 
@@ -95,6 +98,7 @@ class DataStoreSettings(private val context: Context) : SettingsStore {
     private val kLangs = stringSetPreferencesKey("stream_languages")
     private val kTags = stringPreferencesKey("stream_tags") // через перевод строки
     private val kShowOwner = booleanPreferencesKey("show_owner")
+    private val kFadeMisses = androidx.datastore.preferences.core.intPreferencesKey("fade_after_misses")
     private val kTabs = stringPreferencesKey("stream_tabs") // JSON-массив
     private val kFavChannels = stringSetPreferencesKey("favorite_channels")
     private val kChat = booleanPreferencesKey("chat_enabled")
@@ -144,6 +148,13 @@ class DataStoreSettings(private val context: Context) : SettingsStore {
 
     override val showOwner: Flow<Boolean> =
         context.dataStore.data.map { it[kShowOwner] ?: false }
+
+    override val fadeAfterMisses: Flow<Int> =
+        context.dataStore.data.map { (it[kFadeMisses] ?: com.twv.viewers.DEFAULT_FADE_AFTER_MISSES).coerceIn(1, com.twv.viewers.MAX_FADE_AFTER_MISSES) }
+
+    override suspend fun setFadeAfterMisses(n: Int) {
+        context.dataStore.edit { it[kFadeMisses] = n.coerceIn(1, com.twv.viewers.MAX_FADE_AFTER_MISSES) }
+    }
 
     override val streamTabs: Flow<List<StreamTab>> =
         context.dataStore.data.map { StreamTabs.decode(it[kTabs]) }.distinctUntilChanged()

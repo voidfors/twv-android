@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -40,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -240,7 +242,10 @@ private fun StreamRow(s: StreamItem, favorite: Boolean, onOpen: (String) -> Unit
     val live = s.viewers > 0 || s.title.isNotEmpty()
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(
+                if (favorite) StarGold.copy(alpha = 0.18f).compositeOver(MaterialTheme.colorScheme.surfaceContainer)
+                else MaterialTheme.colorScheme.surfaceContainer
+            )
             .clickable { onOpen(s.login) }
             .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -251,7 +256,7 @@ private fun StreamRow(s: StreamItem, favorite: Boolean, onOpen: (String) -> Unit
             if (live) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).size(16.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainer).padding(3.dp)
+                        .background(if (favorite) StarGold.copy(alpha = 0.18f).compositeOver(MaterialTheme.colorScheme.surfaceContainer) else MaterialTheme.colorScheme.surfaceContainer).padding(3.dp)
                         .clip(CircleShape).background(LiveRed)
                 )
             }
@@ -282,11 +287,27 @@ private fun StreamRow(s: StreamItem, favorite: Boolean, onOpen: (String) -> Unit
                 )
             }
         }
-        if (live) {
-            Text(
-                formatCount(s.viewers), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+        if (live || s.followers != null) {
+            Column(horizontalAlignment = Alignment.End) {
+                if (live) {
+                    Text(
+                        formatCount(s.viewers), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                s.followers?.let {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.Person, contentDescription = "Фолловеры",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            formatCount(it), style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
         IconButton(onClick = onFavorite) {
             Icon(

@@ -43,6 +43,7 @@ fun IrcLine.toChatMessage(): ChatMessage? {
         nick = nick,
         displayName = tags["display-name"]?.ifEmpty { null },
         roomId = tags["room-id"]?.ifEmpty { null },
-        sourceRoomId = tags["source-room-id"]?.ifEmpty { null }
+        sourceRoomId = tags["source-room-id"]?.ifEmpty { null },
+        text = rest.indexOf(" :").let { if (it >= 0) rest.substring(it + 2) else "" }
     )
 }

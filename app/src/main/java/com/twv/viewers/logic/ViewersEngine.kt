@@ -40,7 +40,10 @@ class ViewersEngine(
      * Настройка «Показывать владельца канала»: если стример сам сидит в своём стриме (есть в списке
      * зрителей Twitch или пишет в чат), он попадает в список. По умолчанию скрыт, как раньше.
      */
-    private val showOwner: () -> Boolean = { false }
+    private val showOwner: () -> Boolean = { false },
+    private val messageLog: com.twv.viewers.MessageLog? = null,
+    /** Число проходов отсутствия до затемнения; удаляется на следующем проходе после затемнения. */
+    private val fadeAfterMisses: () -> Int = { DEFAULT_FADE_AFTER_MISSES }
 ) {
     val channel: String = login.lowercase()
 
@@ -270,7 +273,7 @@ class ViewersEngine(
         }
     }
 
-    /** Удаление ботов и «ушедших»: 1-й пропуск — затемнение, 2-й — удаление; недавно писавших не трогаем. */
+    /** Удаление ботов и «ушедших»: N-й пропуск (настройка, по умолчанию 1) — затемнение, следующий — удаление; недавно писавших не трогаем. */
     private fun sweep(seen: Set<String>, bots: Set<String>) {
         val now = clock()
         synchronized(lock) {
@@ -289,7 +292,7 @@ class ViewersEngine(
                     continue
                 }
                 val missed = v.missedPasses + 1
-                if (missed >= MISS_PASSES_BEFORE_REMOVE) {
+                if (missed > fadeAfterMisses().coerceAtLeast(1)) {
                     map.remove(l)
                     rememberGone(l, v)
                 } else {
@@ -325,6 +328,7 @@ class ViewersEngine(
         if (isGroupStreamer(l)) return
 
         val now = clock()
+        if (m.text.isNotEmpty()) messageLog?.add(l, channel, m.text, now)
         val updated = synchronized(lock) {
             val cur = map[l] ?: return@synchronized false
             map[l] = cur.copy(

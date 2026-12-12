@@ -59,8 +59,21 @@ data class ChatMessage(
     val nick: String,
     val displayName: String?,
     val roomId: String?,
-    val sourceRoomId: String?
+    val sourceRoomId: String?,
+    val text: String = ""
 )
+
+/** Сообщение зрителя из журнала (за время отслеживания). */
+data class LoggedMessage(val channel: String, val text: String, val ts: Long)
+
+interface MessageLog {
+    suspend fun add(login: String, channel: String, text: String, ts: Long)
+    /** Сообщения зрителя, новые первыми. */
+    suspend fun history(login: String): List<LoggedMessage>
+    /** Журнал живёт только пока канал отслеживается: при выходе/удалении канала очищается. */
+    suspend fun clearChannel(channel: String)
+    suspend fun clearAll()
+}
 
 data class Streamer(val login: String, val displayName: String, val avatarUrl: String?)
 /**

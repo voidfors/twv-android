@@ -64,6 +64,7 @@ fun SettingsScreen(settings: SettingsStore, sync: SyncManager, onBack: () -> Uni
     val favChannels by settings.favoriteChannels.collectAsState(initial = emptySet())
     val languages by settings.streamLanguages.collectAsState(initial = emptySet())
     val showOwner by settings.showOwner.collectAsState(initial = false)
+    val fadeMisses by settings.fadeAfterMisses.collectAsState(initial = com.twv.viewers.DEFAULT_FADE_AFTER_MISSES)
     val tabs by settings.streamTabs.collectAsState(initial = emptyList())
     val syncOn by settings.syncEnabled.collectAsState(initial = true)
     val account by settings.syncAccount.collectAsState(initial = null)
@@ -104,6 +105,12 @@ fun SettingsScreen(settings: SettingsStore, sync: SyncManager, onBack: () -> Uni
             hint = "Если стример сам смотрит свой стрим (есть в списке зрителей или пишет в чат), он будет в списке",
             checked = showOwner,
             onChange = { scope.launch { settings.setShowOwner(it) } }
+        )
+        StepperRow(
+            title = "Отсутствий до затухания",
+            hint = "Сколько проходов подряд зритель не должен находиться в списке, чтобы затемниться (потом ещё один — и удаление). Больше — меньше ложных «выходов»",
+            value = fadeMisses, min = 1, max = com.twv.viewers.MAX_FADE_AFTER_MISSES,
+            onChange = { scope.launch { settings.setFadeAfterMisses(it) } }
         )
         SettingRow(
             title = "Уведомлять об избранных",
@@ -312,6 +319,23 @@ private fun TabDialog(initial: StreamTab, onDismiss: () -> Unit, onSave: (Stream
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )
+}
+
+@Composable
+private fun StepperRow(title: String, hint: String, value: Int, min: Int, max: Int, onChange: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = { onChange(value - 1) }, enabled = value > min) { Text("−") }
+        Text(value.toString(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        TextButton(onClick = { onChange(value + 1) }, enabled = value < max) { Text("+") }
+    }
 }
 
 @Composable

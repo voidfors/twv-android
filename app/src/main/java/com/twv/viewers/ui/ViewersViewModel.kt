@@ -38,6 +38,7 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
     @Volatile private var chatOn = true
     @Volatile private var notifyOn = false
     @Volatile private var showOwnerOn = false
+    @Volatile private var fadeMisses = com.twv.viewers.DEFAULT_FADE_AFTER_MISSES
 
     private val alerts = FavoriteAlerts(
         favorites = { favoriteLogins.value }, enabled = { notifyOn }, sink = c.notifier::notify
@@ -46,8 +47,14 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
     private val session = CollabSession(
         gql = c.gql, cache = c.metaCache, irc = c.irc, scope = viewModelScope,
         chatEnabled = { chatOn }, onNewViewer = alerts::onNew,
-        showOwner = { showOwnerOn }
+        showOwner = { showOwnerOn }, messageLog = c.messageLog,
+        fadeAfterMisses = { fadeMisses }
     )
+
+    val fadeAfter: StateFlow<Int> = c.settings.fadeAfterMisses
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.twv.viewers.DEFAULT_FADE_AFTER_MISSES)
+
+    suspend fun history(login: String) = c.messageLog.history(login.lowercase())
     private val filter = MutableStateFlow(ViewerFilter())
 
     val chatEnabled: StateFlow<Boolean> = c.settings.chatEnabled
@@ -77,6 +84,7 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
         viewModelScope.launch {
             chatOn = c.settings.chatEnabled.first()
             showOwnerOn = c.settings.showOwner.first()
+            fadeMisses = c.settings.fadeAfterMisses.first()
             session.addChannel(firstChannel)
             c.settings.pushRecentChannel(firstChannel)
         }
@@ -90,6 +98,7 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
         viewModelScope.launch {
             c.settings.chatEnabled.collect { on -> chatOn = on; session.setChat(on) }
         }
+        viewModelScope.launch { c.settings.fadeAfterMisses.collect { fadeMisses = it } }
         viewModelScope.launch {
             c.settings.showOwner.collect { on -> showOwnerOn = on; session.onShowOwnerChanged() }
         }
@@ -109,6 +118,7 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
 
     fun removeChannel(login: String) {
         session.removeChannel(login)
+        viewModelScope.launch { c.messageLog.clearChannel(login) }
         filter.update { if (it.channel.equals(login, true)) it.copy(channel = null) else it }
     }
 
@@ -123,5 +133,7 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
     override fun onCleared() {
         MonitorService.stop(c.appContext)
         session.stop()
+        // Выход с каналов — история сообщений не хранится.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { c.messageLog.clearAll() }
     }
 }
