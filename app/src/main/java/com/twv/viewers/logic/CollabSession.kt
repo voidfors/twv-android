@@ -25,7 +25,8 @@ class CollabSession(
     private val chatEnabled: () -> Boolean = { true },
     private val clock: () -> Long = System::currentTimeMillis,
     private val pollIntervalMs: Long = POLL_INTERVAL_MS,
-    private val onNewViewer: (Viewer) -> Unit = {}
+    private val onNewViewer: (Viewer) -> Unit = {},
+    private val showOwner: () -> Boolean = { false }
 ) {
     private val lock = Any()
     private val engines = LinkedHashMap<String, ViewersEngine>()
@@ -59,7 +60,8 @@ class CollabSession(
                 groupStreamers = { if (isCollab()) _channels.value.toSet() else emptySet() },
                 siblings = { synchronized(lock) { engines.values.toList() } },
                 pollIntervalMs = pollIntervalMs,
-                onNewViewer = onNewViewer
+                onNewViewer = onNewViewer,
+                showOwner = showOwner
             )
             engines[login] = engine
             _channels.value = _channels.value + login
@@ -85,6 +87,12 @@ class CollabSession(
     fun setChat(enabled: Boolean) {
         val list = synchronized(lock) { engines.values.toList() }
         list.forEach { if (enabled) it.startChat(irc) else it.stopChat() }
+    }
+
+    /** Настройка «Показывать владельца» изменилась. Включение подхватится на ближайшем проходе, выключение — сразу. */
+    fun onShowOwnerChanged() {
+        if (showOwner()) return
+        synchronized(lock) { engines.values.toList() }.forEach { it.purgeOwner() }
     }
 
     fun stop() {

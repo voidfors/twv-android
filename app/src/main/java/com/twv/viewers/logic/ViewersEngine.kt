@@ -35,7 +35,12 @@ class ViewersEngine(
     private val siblings: () -> List<ViewersEngine> = { emptyList() },
     private val pollIntervalMs: Long = POLL_INTERVAL_MS,
     /** Вызывается, когда реально новый зритель появился после первого скана (для избранных). */
-    private val onNewViewer: (Viewer) -> Unit = {}
+    private val onNewViewer: (Viewer) -> Unit = {},
+    /**
+     * Настройка «Показывать владельца канала»: если стример сам сидит в своём стриме (есть в списке
+     * зрителей Twitch или пишет в чат), он попадает в список. По умолчанию скрыт, как раньше.
+     */
+    private val showOwner: () -> Boolean = { false }
 ) {
     val channel: String = login.lowercase()
 
@@ -135,6 +140,12 @@ class ViewersEngine(
         }
     }
 
+    /** Настройку «Показывать владельца» выключили — убираем владельца из списка. */
+    fun purgeOwner() {
+        val changed = synchronized(lock) { map.remove(channel) != null }
+        if (changed) publish()
+    }
+
     /** Стример группы мог попасть в список до того, как узнали состав группы. */
     fun purgeGroupStreamers() {
         val g = groupStreamers()
@@ -219,7 +230,14 @@ class ViewersEngine(
                 if (s.count > 0) totalCount = s.count
                 excluded.addAll(s.excluded)
                 s.bots.forEach { bots.add(it.lowercase()) }
-                mergeSample(s.logins, seen, excluded, clock())
+                // Владелец канала есть в списке зрителей Twitch, но парсер его отсёк (он в excluded).
+                // Если включена настройка — добавляем его как обычного зрителя и убираем из excluded,
+                // чтобы он не считался дважды при сверке с chatters.count.
+                val withOwner = if (showOwner() && channel in excluded && channel !in bots) {
+                    excluded.remove(channel)
+                    s.logins + channel
+                } else s.logins
+                mergeSample(withOwner, seen, excluded, clock())
                 publish()
             }
 
@@ -301,7 +319,8 @@ class ViewersEngine(
     suspend fun onChat(m: ChatMessage) {
         if (isSharedChatEcho(m)) return
         val l = m.nick.lowercase()
-        if (l.isEmpty() || l == channel) return
+        if (l.isEmpty()) return
+        if (l == channel && !showOwner()) return
         if (l in KNOWN_BOTS || l in botLogins) return
         if (isGroupStreamer(l)) return
 

@@ -94,9 +94,18 @@ class GqlStreamsApi(
         }
     }
 
+    /**
+     * Без лимитов — одна страница в [pageSize] стримов, как раньше. С лимитами онлайна/фолловеров
+     * просматриваем до [MAX_SCAN_REQUESTS] страниц по [SCAN_PAGE_SIZE] и отдаём [pageSize] подходящих;
+     * курсор указывает на последний просмотренный стрим, поэтому «Ещё» продолжает с того же места.
+     * Список идёт по убыванию зрителей, так что при minViewers просмотр можно закончить, дойдя до порога.
+     */
     private suspend fun topStreams(cursor: String?, filter: StreamFilter): Page<StreamItem> {
-        val vars = JSONObject().put("first", pageSize)
-        if (cursor != null) vars.put("after", cursor)
+        val limited = filter.hasLimits
+        val perRequest = if (limited) SCAN_PAGE_SIZE else pageSize
+        val maxRequests = if (limited) MAX_SCAN_REQUESTS else 1
+        val query = if (filter.needsFollowers) STREAMS_QUERY_WITH_FOLLOWERS else STREAMS_QUERY
+
         // НЕ ПРОВЕРЕНО на живом Twitch: форма фильтров (язык — код заглавными, теги — freeformTags как массив строк).
         val opts = JSONObject().put("sort", "VIEWER_COUNT")
         if (filter.languages.isNotEmpty()) {
@@ -105,33 +114,62 @@ class GqlStreamsApi(
         if (filter.tags.isNotEmpty()) {
             opts.put("freeformTags", JSONArray(filter.tags))
         }
-        vars.put("options", opts)
-        val streams = post(STREAMS_QUERY, vars).optJSONObject("streams")
-            ?: throw StreamsException("В ответе нет списка стримов")
-        val edges = streams.optJSONArray("edges") ?: throw StreamsException("В ответе нет списка стримов")
-        val items = ArrayList<StreamItem>(edges.length())
-        var last: String? = null
-        for (i in 0 until edges.length()) {
-            val e = edges.optJSONObject(i) ?: continue
-            last = e.optString("cursor").ifEmpty { last }
-            val n = e.optJSONObject("node") ?: continue
-            val b = n.optJSONObject("broadcaster") ?: continue
-            val login = b.optString("login").lowercase()
-            if (login.isEmpty()) continue
-            items.add(
-                StreamItem(
+
+        val items = ArrayList<StreamItem>()
+        var after = cursor
+        var next: String? = null
+        var requests = 0
+        var finished = false
+        while (!finished && requests < maxRequests) {
+            requests++
+            val vars = JSONObject().put("first", perRequest).put("options", opts)
+            if (after != null) vars.put("after", after)
+            val streams = post(query, vars).optJSONObject("streams")
+                ?: throw StreamsException("В ответе нет списка стримов")
+            val edges = streams.optJSONArray("edges") ?: throw StreamsException("В ответе нет списка стримов")
+            var last: String? = null
+            var cut = false
+            for (i in 0 until edges.length()) {
+                val e = edges.optJSONObject(i) ?: continue
+                last = e.optString("cursor").ifEmpty { last }
+                val n = e.optJSONObject("node") ?: continue
+                val b = n.optJSONObject("broadcaster") ?: continue
+                val login = b.optString("login").lowercase()
+                if (login.isEmpty()) continue
+                val item = StreamItem(
                     login = login,
                     displayName = b.optString("displayName").ifEmpty { login },
                     avatarUrl = b.optString("profileImageURL").ifEmpty { null },
                     title = n.optString("title"),
                     game = n.optJSONObject("game")?.optString("displayName")?.ifEmpty { null },
                     viewers = n.optInt("viewersCount", 0),
-                    previewUrl = n.optString("previewImageURL").ifEmpty { null }
+                    previewUrl = n.optString("previewImageURL").ifEmpty { null },
+                    followers = b.optJSONObject("followers")?.let {
+                        if (it.has("totalCount") && !it.isNull("totalCount")) it.optInt("totalCount") else null
+                    }
                 )
-            )
+                if (limited) {
+                    // Дальше только меньше зрителей — подходящих больше не будет.
+                    if (filter.minViewers != null && item.viewers < filter.minViewers) {
+                        next = null; finished = true; cut = true; break
+                    }
+                    if (!filter.accepts(item)) continue
+                }
+                items.add(item)
+                if (limited && items.size >= pageSize) {
+                    next = last; finished = true; cut = true; break
+                }
+            }
+            if (cut) break
+            val hasNext = streams.optJSONObject("pageInfo")?.optBoolean("hasNextPage", false) == true
+            if (hasNext && last != null) {
+                after = last
+                next = last // если упёрлись в лимит просмотра — «Ещё» продолжит отсюда
+            } else {
+                next = null; finished = true
+            }
         }
-        val hasNext = streams.optJSONObject("pageInfo")?.optBoolean("hasNextPage", false) == true
-        return Page(items, if (hasNext) last else null)
+        return Page(items, next)
     }
 
     /** Поиск по логину: один канал; офлайн-канал возвращается с viewers = 0 и пустым title. */
@@ -162,6 +200,13 @@ class GqlStreamsApi(
     pageInfo { hasNextPage }
   }
 }"""
+        /** Тот же запрос, но с числом фолловеров стримера (поле User.followers уже используется в GetChannelMeta). */
+        val STREAMS_QUERY_WITH_FOLLOWERS: String = STREAMS_QUERY.replace(
+            "broadcaster { login displayName profileImageURL(width: 150) }",
+            "broadcaster { login displayName profileImageURL(width: 150) followers { totalCount } }"
+        )
+        private const val SCAN_PAGE_SIZE = 100
+        private const val MAX_SCAN_REQUESTS = 5
         private const val USER_FIELDS = """login displayName profileImageURL(width: 150)
     stream { title viewersCount previewImageURL(width: 320, height: 180) game { displayName } }"""
         const val USER_QUERY = """query UserStream(${'$'}login: String!) {

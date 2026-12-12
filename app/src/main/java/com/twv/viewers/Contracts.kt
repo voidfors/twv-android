@@ -31,7 +31,9 @@ data class StreamItem(
     val title: String,
     val game: String?,
     val viewers: Int,
-    val previewUrl: String?
+    val previewUrl: String?,
+    /** Заполняется только если запрос просил фолловеров (вкладка с лимитом по фолловерам). */
+    val followers: Int? = null
 )
 
 data class Meta(
@@ -61,9 +63,48 @@ data class ChatMessage(
 )
 
 data class Streamer(val login: String, val displayName: String, val avatarUrl: String?)
-/** Фильтр списка стримов из настроек. Пустое множество/список = без ограничения. */
-data class StreamFilter(val languages: Set<String> = emptySet(), val tags: List<String> = emptyList()) {
-    val isEmpty: Boolean get() = languages.isEmpty() && tags.isEmpty()
+/**
+ * Фильтр списка стримов. Пустое множество/список/null = без ограничения.
+ * Язык и теги уходят на сервер (options в streams(...)); лимиты онлайна и фолловеров
+ * применяются на клиенте, потому что Twitch не умеет фильтровать по диапазону.
+ */
+data class StreamFilter(
+    val languages: Set<String> = emptySet(),
+    val tags: List<String> = emptyList(),
+    val minViewers: Int? = null,
+    val maxViewers: Int? = null,
+    val minFollowers: Int? = null,
+    val maxFollowers: Int? = null
+) {
+    val needsFollowers: Boolean get() = minFollowers != null || maxFollowers != null
+    /** Есть клиентские лимиты: список придётся просматривать глубже одной страницы. */
+    val hasLimits: Boolean get() = minViewers != null || maxViewers != null || needsFollowers
+    val isEmpty: Boolean get() = languages.isEmpty() && tags.isEmpty() && !hasLimits
+
+    fun acceptsViewers(v: Int): Boolean =
+        (minViewers == null || v >= minViewers) && (maxViewers == null || v <= maxViewers)
+
+    /** Неизвестное число фолловеров при заданном лимите считается «не подходит». */
+    fun acceptsFollowers(f: Int?): Boolean {
+        if (!needsFollowers) return true
+        if (f == null) return false
+        return (minFollowers == null || f >= minFollowers) && (maxFollowers == null || f <= maxFollowers)
+    }
+
+    fun accepts(s: StreamItem): Boolean = acceptsViewers(s.viewers) && acceptsFollowers(s.followers)
+}
+
+/** Своя вкладка главной страницы (создаётся в настройках). */
+data class StreamTab(
+    val id: String,
+    val name: String,
+    val tags: List<String> = emptyList(),
+    val minViewers: Int? = null,
+    val maxViewers: Int? = null,
+    val minFollowers: Int? = null,
+    val maxFollowers: Int? = null
+) {
+    fun toFilter(languages: Set<String>) = StreamFilter(languages, tags, minViewers, maxViewers, minFollowers, maxFollowers)
 }
 
 data class Page<T>(val items: List<T>, val nextCursor: String?)

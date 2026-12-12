@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -39,7 +41,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.twv.viewers.StreamTab
 import com.twv.viewers.data.SettingsStore
 import com.twv.viewers.data.SyncManager
 import kotlinx.coroutines.launch
@@ -59,11 +63,13 @@ fun SettingsScreen(settings: SettingsStore, sync: SyncManager, onBack: () -> Uni
     val favorites by settings.favorites.collectAsState(initial = emptySet())
     val favChannels by settings.favoriteChannels.collectAsState(initial = emptySet())
     val languages by settings.streamLanguages.collectAsState(initial = emptySet())
-    val tags by settings.streamTags.collectAsState(initial = emptyList())
+    val showOwner by settings.showOwner.collectAsState(initial = false)
+    val tabs by settings.streamTabs.collectAsState(initial = emptyList())
     val syncOn by settings.syncEnabled.collectAsState(initial = true)
     val account by settings.syncAccount.collectAsState(initial = null)
     val syncStatus by sync.status.collectAsState()
-    var tagText by remember { mutableStateOf("") }
+    // null — диалог закрыт; StreamTab с пустым id — новая вкладка; иначе правка существующей.
+    var editing by remember { mutableStateOf<StreamTab?>(null) }
     val scope = rememberCoroutineScope()
 
     val signIn = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
@@ -94,6 +100,12 @@ fun SettingsScreen(settings: SettingsStore, sync: SyncManager, onBack: () -> Uni
             onChange = { scope.launch { settings.setChatEnabled(it) } }
         )
         SettingRow(
+            title = "Показывать владельца канала",
+            hint = "Если стример сам смотрит свой стрим (есть в списке зрителей или пишет в чат), он будет в списке",
+            checked = showOwner,
+            onChange = { scope.launch { settings.setShowOwner(it) } }
+        )
+        SettingRow(
             title = "Уведомлять об избранных",
             hint = "Когда избранный зритель заходит в канал. Работает, пока приложение открыто на канале",
             checked = notify,
@@ -110,7 +122,7 @@ fun SettingsScreen(settings: SettingsStore, sync: SyncManager, onBack: () -> Uni
                 .background(MaterialTheme.colorScheme.surfaceContainer).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Список стримов на главной", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text("Язык списка стримов", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 "Язык трансляции (ничего не выбрано — любой)", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -124,35 +136,32 @@ fun SettingsScreen(settings: SettingsStore, sync: SyncManager, onBack: () -> Uni
                     )
                 }
             }
+        }
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Вкладки на главной", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                "Теги (ничего не добавлено — любые). Нажмите на тег, чтобы убрать", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                "Кроме «Избранное» и «Онлайн» можно добавить свои: название, теги и пределы онлайна и фолловеров. " +
+                    "Язык трансляции выше действует на «Онлайн» и на свои вкладки",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (tags.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    tags.forEach { tag ->
-                        FilterChip(
-                            selected = true,
-                            onClick = { scope.launch { settings.setStreamTags(tags - tag) } },
-                            label = { Text("$tag ✕") }
+            tabs.forEach { t ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            filterSummary(t.toFilter(emptySet())).ifEmpty { "без ограничений" },
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    TextButton(onClick = { editing = t }) { Text("Изменить") }
+                    TextButton(onClick = { scope.launch { settings.deleteStreamTab(t.id) } }) { Text("Удалить") }
                 }
             }
-            val addTag = {
-                val t = tagText.trim().removePrefix("#")
-                if (t.isNotEmpty() && tags.none { it.equals(t, ignoreCase = true) }) {
-                    scope.launch { settings.setStreamTags(tags + t) }
-                }
-                tagText = ""
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = tagText, onValueChange = { tagText = it }, singleLine = true,
-                    label = { Text("Новый тег") }, modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = addTag, enabled = tagText.isNotBlank()) { Text("Добавить") }
-            }
+            TextButton(onClick = { editing = StreamTab(id = "", name = "") }) { Text("+ Добавить вкладку") }
         }
         SettingRow(
             title = "Синхронизация с Google",
@@ -207,6 +216,102 @@ fun SettingsScreen(settings: SettingsStore, sync: SyncManager, onBack: () -> Uni
             }
         }
     }
+
+    editing?.let { tab ->
+        TabDialog(
+            initial = tab,
+            onDismiss = { editing = null },
+            onSave = { saved ->
+                editing = null
+                scope.launch { settings.saveStreamTab(saved) }
+            }
+        )
+    }
+}
+
+/** Создание и правка своей вкладки главной. Пустое число = без ограничения. */
+@Composable
+private fun TabDialog(initial: StreamTab, onDismiss: () -> Unit, onSave: (StreamTab) -> Unit) {
+    var name by remember { mutableStateOf(initial.name) }
+    var tagsText by remember { mutableStateOf(initial.tags.joinToString(", ")) }
+    var minV by remember { mutableStateOf(initial.minViewers?.toString().orEmpty()) }
+    var maxV by remember { mutableStateOf(initial.maxViewers?.toString().orEmpty()) }
+    var minF by remember { mutableStateOf(initial.minFollowers?.toString().orEmpty()) }
+    var maxF by remember { mutableStateOf(initial.maxFollowers?.toString().orEmpty()) }
+
+    // Пусто = null; не число = ошибка (Result.failure).
+    fun parse(t: String): Result<Int?> {
+        val v = t.trim()
+        if (v.isEmpty()) return Result.success(null)
+        val n = v.toIntOrNull()
+        return if (n != null && n >= 0) Result.success(n) else Result.failure(IllegalArgumentException(v))
+    }
+    val pMinV = parse(minV); val pMaxV = parse(maxV); val pMinF = parse(minF); val pMaxF = parse(maxF)
+    val numbersOk = listOf(pMinV, pMaxV, pMinF, pMaxF).all { it.isSuccess }
+    val rangeOk = numbersOk &&
+        (pMinV.getOrNull() == null || pMaxV.getOrNull() == null || pMinV.getOrNull()!! <= pMaxV.getOrNull()!!) &&
+        (pMinF.getOrNull() == null || pMaxF.getOrNull() == null || pMinF.getOrNull()!! <= pMaxF.getOrNull()!!)
+    val canSave = name.isNotBlank() && rangeOk
+
+    val numberKeys = KeyboardOptions(keyboardType = KeyboardType.Number)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial.id.isEmpty()) "Новая вкладка" else "Вкладка") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it }, singleLine = true,
+                    label = { Text("Название вкладки") }, modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = tagsText, onValueChange = { tagsText = it },
+                    label = { Text("Теги через запятую") }, modifier = Modifier.fillMaxWidth()
+                )
+                Text("Онлайн (зрители на стриме)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = minV, onValueChange = { minV = it }, singleLine = true, label = { Text("от") },
+                        isError = pMinV.isFailure, keyboardOptions = numberKeys, modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = maxV, onValueChange = { maxV = it }, singleLine = true, label = { Text("до") },
+                        isError = pMaxV.isFailure, keyboardOptions = numberKeys, modifier = Modifier.weight(1f)
+                    )
+                }
+                Text("Фолловеры канала", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = minF, onValueChange = { minF = it }, singleLine = true, label = { Text("от") },
+                        isError = pMinF.isFailure, keyboardOptions = numberKeys, modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = maxF, onValueChange = { maxF = it }, singleLine = true, label = { Text("до") },
+                        isError = pMaxF.isFailure, keyboardOptions = numberKeys, modifier = Modifier.weight(1f)
+                    )
+                }
+                if (numbersOk && !rangeOk) {
+                    Text("«от» не может быть больше «до»", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = canSave,
+                onClick = {
+                    onSave(
+                        StreamTab(
+                            id = initial.id.ifEmpty { "tab-" + System.currentTimeMillis() },
+                            name = name.trim(),
+                            tags = tagsText.split(',', '\n').map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }.distinct(),
+                            minViewers = pMinV.getOrNull(), maxViewers = pMaxV.getOrNull(),
+                            minFollowers = pMinF.getOrNull(), maxFollowers = pMaxF.getOrNull()
+                        )
+                    )
+                }
+            ) { Text("Сохранить") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
 }
 
 @Composable

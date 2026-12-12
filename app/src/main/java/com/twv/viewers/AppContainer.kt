@@ -17,6 +17,7 @@ import com.twv.viewers.data.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -49,5 +50,7 @@ class TwvApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container.sync.start()
+        // Прежние общие теги главной → вкладка «Теги» (один раз; дальше теги задаются во вкладках).
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { container.settings.migrateLegacyTags() }
     }
 }

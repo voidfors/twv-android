@@ -31,10 +31,10 @@ class ViewersEngineTest {
     private fun TestScope.engine(
         gql: TwitchGql, cache: MetaCache = MemCache(),
         group: () -> Set<String> = { emptySet() }, sibs: () -> List<ViewersEngine> = { emptyList() },
-        onNew: (Viewer) -> Unit = {}
+        onNew: (Viewer) -> Unit = {}, showOwner: () -> Boolean = { false }
     ) = ViewersEngine(
         "Chan", gql, cache, this, clock = { now }, groupStreamers = group, siblings = sibs,
-        onNewViewer = onNew
+        onNewViewer = onNew, showOwner = showOwner
     )
 
     @Test fun collectsViewersAndStopsWhenCountReached() = runTest(UnconfinedTestDispatcher()) {
@@ -46,6 +46,41 @@ class ViewersEngineTest {
         // 1 первый запрос + 1 раунд из 4: уже 2 + 1 исключённый >= 3
         assertEquals(1 + 4, gql.calls)
         assertTrue(e.viewers.value.all { it.initialScan })
+    }
+
+    @Test fun ownerIsHiddenByDefault() = runTest(UnconfinedTestDispatcher()) {
+        val gql = FakeGql().apply { sample = ChatterSample(listOf("a"), count = 2, excluded = listOf("chan")) }
+        val e = engine(gql)
+        e.collectFullPass()
+        assertEquals(setOf("a"), e.viewers.value.map { it.login }.toSet())
+    }
+
+    @Test fun ownerIsShownWhenEnabledAndPresentInChatters() = runTest(UnconfinedTestDispatcher()) {
+        val gql = FakeGql().apply { sample = ChatterSample(listOf("a"), count = 2, excluded = listOf("chan")) }
+        val e = engine(gql, showOwner = { true })
+        e.collectFullPass()
+        assertEquals(setOf("a", "chan"), e.viewers.value.map { it.login }.toSet())
+        // владелец учтён в seen, а не в excluded: 1 + 1 >= 2, проход завершается после первого раунда
+        assertEquals(1 + 4, gql.calls)
+    }
+
+    @Test fun ownerNotAddedWhenNotInChatters() = runTest(UnconfinedTestDispatcher()) {
+        val gql = FakeGql().apply { sample = ChatterSample(listOf("a"), count = 1) }
+        val e = engine(gql, showOwner = { true })
+        e.collectFullPass()
+        assertEquals(setOf("a"), e.viewers.value.map { it.login }.toSet())
+    }
+
+    @Test fun ownerChatMessageRespectsSetting() = runTest(UnconfinedTestDispatcher()) {
+        var on = false
+        val e = engine(FakeGql(), showOwner = { on })
+        e.onChat(ChatMessage("Chan", "Chan", null, null))
+        assertTrue(e.viewers.value.isEmpty())
+        on = true
+        e.onChat(ChatMessage("Chan", "Chan", null, null))
+        assertEquals(listOf("chan"), e.viewers.value.map { it.login })
+        e.purgeOwner()
+        assertTrue(e.viewers.value.isEmpty())
     }
 
     @Test fun stopsAfterFourZeroGainRounds() = runTest(UnconfinedTestDispatcher()) {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.twv.viewers.StreamFilter
 import com.twv.viewers.StreamItem
 
 @Composable
@@ -53,9 +56,15 @@ fun StreamsScreen(vm: StreamsViewModel, onOpen: (String) -> Unit, onManual: () -
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshFavorites() }
 
     val searching = ui.query.isNotBlank()
-    val liveFavs = if (searching) emptyList() else ui.liveFavorites.filter { it.login in ui.favorites }
-    val favLogins = liveFavs.map { it.login }.toSet()
-    val rest = if (searching) ui.items else ui.items.filter { it.login !in favLogins }
+    // Поиск по логину работает на любой вкладке и показывает свои результаты вместо вкладки.
+    val showFavTab = ui.onFavoritesTab && !searching
+    val liveFavs = if (showFavTab) ui.liveFavorites.filter { it.login in ui.favorites } else emptyList()
+    val rest = if (showFavTab) emptyList() else ui.items
+    val listTitle = when {
+        searching -> "Результаты поиска"
+        ui.selected == TAB_ONLINE -> "Онлайн"
+        else -> ui.tabs.firstOrNull { it.id == ui.selected }?.name ?: "Онлайн"
+    }
 
     // Ленивая подгрузка: когда до конца списка остаётся несколько строк — просим следующие 10.
     val listState = rememberLazyListState()
@@ -66,14 +75,13 @@ fun StreamsScreen(vm: StreamsViewModel, onOpen: (String) -> Unit, onManual: () -
             info.totalItemsCount > 0 && last >= info.totalItemsCount - 4
         }
     }
-    // Избранные подгружаются позже основного списка и появляются над ним; Compose при этом держит
-    // позицию на прежнем элементе, и список оказывается прокручен мимо них. Когда блок избранных
-    // появляется, возвращаем список к началу.
-    val hasFavs = liveFavs.isNotEmpty()
-    LaunchedEffect(hasFavs) { if (hasFavs) listState.scrollToItem(0) }
+    // При смене вкладки или поиска список начинается сверху.
+    LaunchedEffect(ui.selected, searching) { listState.scrollToItem(0) }
 
+    // Следующие 10 — когда дошли до конца. Если лимиты вкладки отсеяли всю страницу и список пуст,
+    // конца «достичь» нельзя, поэтому в этом случае продолжаем просмотр сами.
     LaunchedEffect(nearEnd, ui.items.size, ui.nextCursor, ui.loading, ui.error) {
-        if (nearEnd && !ui.loading && ui.nextCursor != null && ui.error == null) vm.loadMore()
+        if ((nearEnd || ui.items.isEmpty()) && !ui.loading && ui.nextCursor != null && ui.error == null) vm.loadMore()
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -89,17 +97,33 @@ fun StreamsScreen(vm: StreamsViewModel, onOpen: (String) -> Unit, onManual: () -
             IconButton(onClick = onManual) { Icon(Icons.Default.Add, contentDescription = "Открыть по логину") }
             IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, contentDescription = "Настройки") }
         }
+        // Вкладки: «Избранное» (по умолчанию), «Онлайн» и свои из настроек.
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+        ) {
+            item(key = "tab:fav") {
+                FilterChip(
+                    selected = ui.selected == TAB_FAVORITES, onClick = { vm.selectTab(TAB_FAVORITES) },
+                    label = { Text("Избранное") },
+                    leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, tint = StarGold, modifier = Modifier.size(16.dp)) }
+                )
+            }
+            item(key = "tab:online") {
+                FilterChip(selected = ui.selected == TAB_ONLINE, onClick = { vm.selectTab(TAB_ONLINE) }, label = { Text("Онлайн") })
+            }
+            items(ui.tabs, key = { "tab:" + it.id }) { t ->
+                FilterChip(selected = ui.selected == t.id, onClick = { vm.selectTab(t.id) }, label = { Text(t.name) })
+            }
+        }
         SearchField(
             value = ui.query, onValueChange = vm::setQuery, placeholder = "Поиск канала по логину",
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
         )
-        if (!ui.filter.isEmpty) {
-            val parts = buildList {
-                if (ui.filter.languages.isNotEmpty()) add(ui.filter.languages.sorted().joinToString(", ") { it.uppercase() })
-                addAll(ui.filter.tags.map { "#$it" })
-            }
+        if (!ui.onFavoritesTab && !ui.filter.isEmpty) {
             Text(
-                "Фильтр: " + parts.joinToString(" · "), style = MaterialTheme.typography.labelMedium,
+                "Фильтр: " + filterSummary(ui.filter), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 20.dp)
             )
@@ -134,9 +158,25 @@ fun StreamsScreen(vm: StreamsViewModel, onOpen: (String) -> Unit, onManual: () -
                 items(liveFavs, key = { "fav:" + it.login }) { s ->
                     StreamRow(s, favorite = true, onOpen = onOpen, onFavorite = { vm.toggleFavorite(s.login) })
                 }
+            } else if (showFavTab && ui.error == null) {
+                if (ui.favorites.isEmpty()) {
+                    item(key = "fav-none") {
+                        Text(
+                            "Избранных каналов пока нет. Откройте «Онлайн» и отметьте канал звездой.",
+                            Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else if (ui.favLoaded) {
+                    item(key = "fav-offline") {
+                        Text(
+                            "Сейчас никто из избранных не в эфире", Modifier.padding(16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
             if (rest.isNotEmpty()) {
-                item(key = "h-all") { SectionTitle(if (searching) "Результаты поиска" else "Топ стримов") }
+                item(key = "h-all") { SectionTitle(listTitle) }
             }
             items(rest, key = { "s:" + it.login }) { s ->
                 StreamRow(
@@ -144,7 +184,7 @@ fun StreamsScreen(vm: StreamsViewModel, onOpen: (String) -> Unit, onManual: () -
                     onOpen = onOpen, onFavorite = { vm.toggleFavorite(s.login) }
                 )
             }
-            if (ui.empty && ui.error == null && !ui.loading) {
+            if (!showFavTab && ui.empty && ui.error == null && !ui.loading) {
                 item(key = "empty") {
                     Text(
                         "Ничего не найдено", Modifier.padding(16.dp),
@@ -155,6 +195,20 @@ fun StreamsScreen(vm: StreamsViewModel, onOpen: (String) -> Unit, onManual: () -
         }
     }
 }
+
+internal fun rangeText(label: String, min: Int?, max: Int?): String? = when {
+    min != null && max != null -> "$label ${formatCount(min)}–${formatCount(max)}"
+    min != null -> "$label от ${formatCount(min)}"
+    max != null -> "$label до ${formatCount(max)}"
+    else -> null
+}
+
+internal fun filterSummary(f: StreamFilter): String = buildList {
+    if (f.languages.isNotEmpty()) add(f.languages.sorted().joinToString(", ") { it.uppercase() })
+    addAll(f.tags.map { "#$it" })
+    rangeText("онлайн", f.minViewers, f.maxViewers)?.let { add(it) }
+    rangeText("фолловеры", f.minFollowers, f.maxFollowers)?.let { add(it) }
+}.joinToString(" · ")
 
 @Composable
 private fun SectionTitle(text: String, star: Boolean = false) {

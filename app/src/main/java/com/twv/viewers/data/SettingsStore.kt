@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.twv.viewers.StreamTab
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -45,11 +46,21 @@ interface SettingsStore {
     val streamLanguages: Flow<Set<String>>
     /** Теги для списка стримов. Пусто = любые. */
     val streamTags: Flow<List<String>>
+    /** Показывать в списке владельца канала, когда он сам смотрит свой стрим. По умолчанию нет. */
+    val showOwner: Flow<Boolean>
+    /** Свои вкладки главной страницы (после «Избранное» и «Онлайн»). */
+    val streamTabs: Flow<List<StreamTab>>
 
     /** Добавляет зрителя в общие избранные или убирает, если он уже там. */
     suspend fun toggleFavorite(login: String)
     suspend fun setStreamLanguages(codes: Set<String>)
     suspend fun setStreamTags(tags: List<String>)
+    suspend fun setShowOwner(enabled: Boolean)
+    /** Добавляет вкладку или заменяет существующую с тем же id. */
+    suspend fun saveStreamTab(tab: StreamTab)
+    suspend fun deleteStreamTab(id: String)
+    /** Старые общие теги → вкладка «Теги» (один раз). */
+    suspend fun migrateLegacyTags()
     suspend fun toggleFavoriteChannel(login: String)
     suspend fun clearFavoriteChannels()
     suspend fun setChatEnabled(enabled: Boolean)
@@ -83,6 +94,8 @@ class DataStoreSettings(private val context: Context) : SettingsStore {
         FavoriteKeys.logins((this[kFavorites] ?: emptySet()) + (this[kLegacyFavorites] ?: emptySet()) + (this[kByChannel] ?: emptySet()))
     private val kLangs = stringSetPreferencesKey("stream_languages")
     private val kTags = stringPreferencesKey("stream_tags") // через перевод строки
+    private val kShowOwner = booleanPreferencesKey("show_owner")
+    private val kTabs = stringPreferencesKey("stream_tabs") // JSON-массив
     private val kFavChannels = stringSetPreferencesKey("favorite_channels")
     private val kChat = booleanPreferencesKey("chat_enabled")
     private val kNotify = booleanPreferencesKey("notify_favorites")
@@ -103,6 +116,8 @@ class DataStoreSettings(private val context: Context) : SettingsStore {
         notifyFavorites = this[kNotify] ?: false,
         streamLanguages = this[kLangs] ?: emptySet(),
         streamTags = (this[kTags] ?: "").split('\n').filter { it.isNotBlank() },
+        showOwner = this[kShowOwner] ?: false,
+        streamTabs = StreamTabs.decode(this[kTabs]),
         updatedAt = this[kUpdatedAt] ?: 0L
     )
 
@@ -127,6 +142,12 @@ class DataStoreSettings(private val context: Context) : SettingsStore {
     override val streamTags: Flow<List<String>> =
         context.dataStore.data.map { p -> (p[kTags] ?: "").split('\n').filter { it.isNotBlank() } }
 
+    override val showOwner: Flow<Boolean> =
+        context.dataStore.data.map { it[kShowOwner] ?: false }
+
+    override val streamTabs: Flow<List<StreamTab>> =
+        context.dataStore.data.map { StreamTabs.decode(it[kTabs]) }.distinctUntilChanged()
+
     override val syncEnabled: Flow<Boolean> =
         context.dataStore.data.map { it[kSyncEnabled] ?: true }
 
@@ -146,7 +167,11 @@ class DataStoreSettings(private val context: Context) : SettingsStore {
             p[kChat] = s.chatEnabled
             p[kNotify] = s.notifyFavorites
             p[kLangs] = s.streamLanguages.map { it.lowercase() }.toSet()
-            p[kTags] = s.streamTags.joinToString("\n")
+            // Облачная копия старой версии могла прийти с общими тегами — переносим их во вкладку.
+            val (tabs, tags) = StreamTabs.migrateLegacyTags(s.streamTabs, s.streamTags)
+            p[kTags] = tags.joinToString("\n")
+            p[kTabs] = StreamTabs.encode(tabs)
+            p[kShowOwner] = s.showOwner
             p[kUpdatedAt] = s.updatedAt
         }
     }
@@ -175,6 +200,33 @@ class DataStoreSettings(private val context: Context) : SettingsStore {
 
     override suspend fun setStreamTags(tags: List<String>) {
         editSynced { it[kTags] = tags.map { t -> t.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n") }
+    }
+
+    override suspend fun setShowOwner(enabled: Boolean) {
+        editSynced { it[kShowOwner] = enabled }
+    }
+
+    override suspend fun saveStreamTab(tab: StreamTab) {
+        editSynced { p ->
+            val cur = StreamTabs.decode(p[kTabs])
+            val next = if (cur.any { it.id == tab.id }) cur.map { if (it.id == tab.id) tab else it } else cur + tab
+            p[kTabs] = StreamTabs.encode(next)
+        }
+    }
+
+    override suspend fun deleteStreamTab(id: String) {
+        editSynced { p -> p[kTabs] = StreamTabs.encode(StreamTabs.decode(p[kTabs]).filter { it.id != id }) }
+    }
+
+    override suspend fun migrateLegacyTags() {
+        val p = context.dataStore.data.first()
+        val legacy = (p[kTags] ?: "").split('\n').filter { it.isNotBlank() }
+        if (legacy.isEmpty()) return
+        editSynced { prefs ->
+            val (tabs, tags) = StreamTabs.migrateLegacyTags(StreamTabs.decode(prefs[kTabs]), legacy)
+            prefs[kTabs] = StreamTabs.encode(tabs)
+            prefs[kTags] = tags.joinToString("\n")
+        }
     }
 
     override suspend fun toggleFavoriteChannel(login: String) {

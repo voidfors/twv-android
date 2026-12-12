@@ -37,6 +37,7 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
 
     @Volatile private var chatOn = true
     @Volatile private var notifyOn = false
+    @Volatile private var showOwnerOn = false
 
     private val alerts = FavoriteAlerts(
         favorites = { favoriteLogins.value }, enabled = { notifyOn }, sink = c.notifier::notify
@@ -44,7 +45,8 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
 
     private val session = CollabSession(
         gql = c.gql, cache = c.metaCache, irc = c.irc, scope = viewModelScope,
-        chatEnabled = { chatOn }, onNewViewer = alerts::onNew
+        chatEnabled = { chatOn }, onNewViewer = alerts::onNew,
+        showOwner = { showOwnerOn }
     )
     private val filter = MutableStateFlow(ViewerFilter())
 
@@ -74,6 +76,7 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
     init {
         viewModelScope.launch {
             chatOn = c.settings.chatEnabled.first()
+            showOwnerOn = c.settings.showOwner.first()
             session.addChannel(firstChannel)
             c.settings.pushRecentChannel(firstChannel)
         }
@@ -86,6 +89,9 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
         }
         viewModelScope.launch {
             c.settings.chatEnabled.collect { on -> chatOn = on; session.setChat(on) }
+        }
+        viewModelScope.launch {
+            c.settings.showOwner.collect { on -> showOwnerOn = on; session.onShowOwnerChanged() }
         }
     }
 

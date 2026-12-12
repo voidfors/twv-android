@@ -107,4 +107,44 @@ class StreamsApiTest {
         assertFalse(opts.has("broadcasterLanguages"))
         assertFalse(opts.has("freeformTags"))
     }
+
+    private fun edge(cursor: String, login: String, viewers: Int, followers: Int? = null): String {
+        val f = if (followers == null) "" else ""","followers":{"totalCount":$followers}"""
+        return """{"cursor":"$cursor","node":{"title":"t","viewersCount":$viewers,"previewImageURL":null,"game":null,
+          "broadcaster":{"login":"$login","displayName":"$login","profileImageURL":null$f}}}"""
+    }
+
+    @Test fun viewerLimitsFilterAndStopAtMinThreshold() = runBlocking {
+        // по убыванию: 500, 300, 50, 20 — нужны 100..400, на 50 просмотр обрывается
+        enqueue(
+            """{"data":{"streams":{"edges":[${edge("c1", "a", 500)},${edge("c2", "b", 300)},${edge("c3", "c", 50)},${edge("c4", "d", 20)}],
+              "pageInfo":{"hasNextPage":true}}}}"""
+        )
+        val page = api.fetchStreams(null, null, StreamFilter(minViewers = 100, maxViewers = 400))
+        assertEquals(listOf("b"), page.items.map { it.login })
+        assertNull(page.nextCursor)
+        // с лимитами берётся большая страница просмотра
+        assertEquals(100, JSONObject(server.takeRequest().body.readUtf8()).getJSONObject("variables").getInt("first"))
+    }
+
+    @Test fun limitedScanContinuesAcrossPagesAndKeepsCursor() = runBlocking {
+        // pageSize = 2; первая страница ничего не даёт (все выше max), вторая даёт двух
+        enqueue("""{"data":{"streams":{"edges":[${edge("c1", "a", 900)},${edge("c2", "b", 800)}],"pageInfo":{"hasNextPage":true}}}}""")
+        enqueue("""{"data":{"streams":{"edges":[${edge("c3", "c", 100)},${edge("c4", "d", 90)},${edge("c5", "e", 80)}],"pageInfo":{"hasNextPage":true}}}}""")
+        val page = api.fetchStreams(null, null, StreamFilter(maxViewers = 200))
+        assertEquals(listOf("c", "d"), page.items.map { it.login })
+        assertEquals("c4", page.nextCursor) // продолжение — после последнего отданного
+        assertFalse(JSONObject(server.takeRequest().body.readUtf8()).getJSONObject("variables").has("after"))
+        assertEquals("c2", JSONObject(server.takeRequest().body.readUtf8()).getJSONObject("variables").getString("after"))
+    }
+
+    @Test fun followersAreRequestedAndFiltered() = runBlocking {
+        enqueue(
+            """{"data":{"streams":{"edges":[${edge("c1", "a", 50, 10)},${edge("c2", "b", 40, 500)}],"pageInfo":{"hasNextPage":false}}}}"""
+        )
+        val page = api.fetchStreams(null, null, StreamFilter(minFollowers = 100))
+        assertEquals(listOf("b"), page.items.map { it.login })
+        assertEquals(500, page.items.single().followers)
+        assertTrue(JSONObject(server.takeRequest().body.readUtf8()).getString("query").contains("followers { totalCount }"))
+    }
 }
