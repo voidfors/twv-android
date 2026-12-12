@@ -54,7 +54,11 @@ class TwvApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container.sync.start()
+<<<<<<< HEAD
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { container.messageLog.clearAll() } // остатки от прошлого запуска
+=======
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { container.messageLog.clearAll() // остатки от прошлого запуска }
+>>>>>>> 093d54a6e94396cd0aea154b38286fb254f7a323
         // Прежние общие теги главной → вкладка «Теги» (один раз; дальше теги задаются во вкладках).
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { container.settings.migrateLegacyTags() }
     }

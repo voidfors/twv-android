@@ -27,8 +27,12 @@ class CollabSession(
     private val pollIntervalMs: Long = POLL_INTERVAL_MS,
     private val onNewViewer: (Viewer) -> Unit = {},
     private val showOwner: () -> Boolean = { false },
+<<<<<<< HEAD
     private val messageLog: com.twv.viewers.MessageLog? = null,
     private val fadeAfterMisses: () -> Int = { DEFAULT_FADE_AFTER_MISSES }
+=======
+    private val messageLog: com.twv.viewers.MessageLog? = null
+>>>>>>> 093d54a6e94396cd0aea154b38286fb254f7a323
 ) {
     private val lock = Any()
     private val engines = LinkedHashMap<String, ViewersEngine>()
@@ -64,8 +68,12 @@ class CollabSession(
                 pollIntervalMs = pollIntervalMs,
                 onNewViewer = onNewViewer,
                 showOwner = showOwner,
+<<<<<<< HEAD
                 messageLog = messageLog,
                 fadeAfterMisses = fadeAfterMisses
+=======
+                messageLog = messageLog
+>>>>>>> 093d54a6e94396cd0aea154b38286fb254f7a323
             )
             engines[login] = engine
             _channels.value = _channels.value + login
