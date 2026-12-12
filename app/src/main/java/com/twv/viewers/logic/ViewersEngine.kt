@@ -40,7 +40,8 @@ class ViewersEngine(
      * Настройка «Показывать владельца канала»: если стример сам сидит в своём стриме (есть в списке
      * зрителей Twitch или пишет в чат), он попадает в список. По умолчанию скрыт, как раньше.
      */
-    private val showOwner: () -> Boolean = { false }
+    private val showOwner: () -> Boolean = { false },
+    private val messageLog: com.twv.viewers.MessageLog? = null
 ) {
     val channel: String = login.lowercase()
 
@@ -325,6 +326,7 @@ class ViewersEngine(
         if (isGroupStreamer(l)) return
 
         val now = clock()
+        if (m.text.isNotEmpty()) messageLog?.add(l, channel, m.text, now)
         val updated = synchronized(lock) {
             val cur = map[l] ?: return@synchronized false
             map[l] = cur.copy(

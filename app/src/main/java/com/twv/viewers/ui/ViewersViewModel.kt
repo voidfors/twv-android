@@ -46,8 +46,10 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
     private val session = CollabSession(
         gql = c.gql, cache = c.metaCache, irc = c.irc, scope = viewModelScope,
         chatEnabled = { chatOn }, onNewViewer = alerts::onNew,
-        showOwner = { showOwnerOn }
+        showOwner = { showOwnerOn }, messageLog = c.messageLog
     )
+
+    suspend fun history(login: String) = c.messageLog.history(login.lowercase())
     private val filter = MutableStateFlow(ViewerFilter())
 
     val chatEnabled: StateFlow<Boolean> = c.settings.chatEnabled
@@ -109,6 +111,7 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
 
     fun removeChannel(login: String) {
         session.removeChannel(login)
+        viewModelScope.launch { c.messageLog.clearChannel(login) }
         filter.update { if (it.channel.equals(login, true)) it.copy(channel = null) else it }
     }
 
@@ -123,5 +126,7 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
     override fun onCleared() {
         MonitorService.stop(c.appContext)
         session.stop()
+        // Выход с каналов — история сообщений не хранится.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { c.messageLog.clearAll() }
     }
 }

@@ -21,6 +21,12 @@ import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.Create
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
@@ -46,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -57,7 +64,12 @@ import com.twv.viewers.logic.MonthKey
 import com.twv.viewers.logic.SortDir
 import com.twv.viewers.logic.SortMode
 import java.time.Instant
+import com.twv.viewers.LoggedMessage
+import androidx.compose.runtime.produceState
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.twv.viewers.logic.SortMode
 
 /** Сколько зрителей помещается в окне картинки в картинке. */
 private const val PIP_ROWS = 10
@@ -78,6 +90,7 @@ fun ViewersScreen(vm: ViewersViewModel, onBack: () -> Unit, pip: Boolean = false
     val ui by vm.ui.collectAsState()
     val chat by vm.chatEnabled.collectAsState()
     var addDialog by remember { mutableStateOf(false) }
+    var historyFor by remember { mutableStateOf<Viewer?>(null) }
     var showChart by remember { mutableStateOf(false) }
 
     if (pip) {
@@ -94,7 +107,7 @@ fun ViewersScreen(vm: ViewersViewModel, onBack: () -> Unit, pip: Boolean = false
                 items(ui.shown) { v ->
                     PipRow(
                         v = v, favorite = v.login.lowercase() in ui.filter.watched,
-                        showChannel = ui.channels.size > 1, height = rowH
+                        showChannel = ui.channels.size > 1, height = rowH, mode = ui.filter.mode
                     )
                 }
             }
@@ -211,12 +224,18 @@ fun ViewersScreen(vm: ViewersViewModel, onBack: () -> Unit, pip: Boolean = false
                 items(ui.shown) { v ->
                     ViewerRow(
                         v = v, favorite = v.login.lowercase() in favs,
-                        showChannel = ui.channels.size > 1,
-                        onFavorite = { vm.toggleFavorite(v) }
+                        showChannel = ui.channels.size > 1, mode = ui.filter.mode,
+                        onFavorite = { vm.toggleFavorite(v) },
+                        onClick = { historyFor = v }
                     )
                 }
             }
         }
+    }
+
+    historyFor?.let { v ->
+        val history by produceState<List<LoggedMessage>?>(null, v.login) { value = vm.history(v.login) }
+        HistoryDialog(v, history) { historyFor = null }
     }
 
     if (addDialog) AddChannelDialog(
@@ -229,7 +248,7 @@ fun ViewersScreen(vm: ViewersViewModel, onBack: () -> Unit, pip: Boolean = false
 
 /** Компактная строка для картинки в картинке: аватар, ник, иконка + число фолловеров (2K), остальное. */
 @Composable
-private fun PipRow(v: Viewer, favorite: Boolean, showChannel: Boolean, height: Dp) {
+private fun PipRow(v: Viewer, favorite: Boolean, showChannel: Boolean, height: Dp, mode: SortMode) {
     val dim = if (v.missedPasses > 0) 0.6f else 1f
     val name = v.displayName.ifEmpty { v.login }
     val nameSp = (height.value * 0.36f).coerceIn(7f, 13f)
@@ -237,7 +256,7 @@ private fun PipRow(v: Viewer, favorite: Boolean, showChannel: Boolean, height: D
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         Modifier.fillMaxWidth().height(height).alpha(dim).clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(if (favorite) StarGold.copy(alpha = 0.18f).compositeOver(MaterialTheme.colorScheme.surfaceContainer) else MaterialTheme.colorScheme.surfaceContainer)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -249,25 +268,7 @@ private fun PipRow(v: Viewer, favorite: Boolean, showChannel: Boolean, height: D
                 fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Person, contentDescription = "Фолловеры", tint = muted, modifier = Modifier.size((infoSp + 1f).dp))
-                Text(
-                    v.followers?.let { formatCount(it) } ?: "…",
-                    fontSize = infoSp.sp, lineHeight = (infoSp * 1.1f).sp, color = muted, maxLines = 1
-                )
-                val rest = buildList {
-                    formatDate(v.createdAt)?.let { add("с $it") }
-                    if (v.msgCount > 0) add("${v.msgCount} сообщ.")
-                    add(if (v.source == Source.CHAT) "чат" else "список")
-                    if (v.moved) add("перешёл")
-                    if (showChannel) add(v.channel)
-                }
-                Text(
-                    " · " + rest.joinToString(" · "),
-                    fontSize = infoSp.sp, lineHeight = (infoSp * 1.1f).sp, color = muted,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
-                )
-            }
+            InfoLine(v, mode, showChannel, infoSp, muted)
         }
         if (favorite) Icon(
             Icons.Default.Star, contentDescription = "Избранный", tint = StarGold,
@@ -278,13 +279,14 @@ private fun PipRow(v: Viewer, favorite: Boolean, showChannel: Boolean, height: D
 
 @Composable
 private fun ViewerRow(
-    v: Viewer, favorite: Boolean, showChannel: Boolean, onFavorite: (() -> Unit)?, compact: Boolean = false
+    v: Viewer, favorite: Boolean, showChannel: Boolean, onFavorite: (() -> Unit)?, mode: SortMode, compact: Boolean = false, onClick: (() -> Unit)? = null
 ) {
     // «Ушедшие» (первый пропуск прохода) приглушаются, но остаются читаемыми.
     val dim = if (v.missedPasses > 0) 0.6f else 1f
     Row(
         Modifier.fillMaxWidth().alpha(dim).clip(RoundedCornerShape(if (compact) 8.dp else 14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .background(if (favorite) StarGold.copy(alpha = 0.18f).compositeOver(MaterialTheme.colorScheme.surfaceContainer) else MaterialTheme.colorScheme.surfaceContainer)
             .padding(
                 start = if (compact) 6.dp else 12.dp, top = if (compact) 3.dp else 8.dp,
                 bottom = if (compact) 3.dp else 8.dp,
@@ -301,18 +303,9 @@ private fun ViewerRow(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            val parts = buildList {
-                add(v.followers?.let { "$it фолл." } ?: "…")
-                formatDate(v.createdAt)?.let { add("с $it") }
-                if (v.msgCount > 0) add("${v.msgCount} сообщ.")
-                add(if (v.source == Source.CHAT) "чат" else "список")
-                if (v.moved) add("перешёл")
-                if (showChannel) add(v.channel)
-            }
-            Text(
-                parts.joinToString(" · "),
-                style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+            InfoLine(
+                v, mode, showChannel,
+                sizeSp = if (compact) 11f else 12.5f, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         val starTint = if (favorite) StarGold else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
@@ -330,8 +323,84 @@ private fun ViewerRow(
     }
 }
 
+private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+
+@Composable
+private fun HistoryDialog(v: Viewer, history: List<LoggedMessage>?, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(v.displayName.ifEmpty { v.login }) },
+        text = {
+            when {
+                history == null -> Text("Загрузка…")
+                history.isEmpty() -> Text("Сохранённых сообщений нет. Сообщения запоминаются с момента отслеживания, пока включено «Читать чат».")
+                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(history) { m ->
+                        Column {
+                            Text(
+                                Instant.ofEpochMilli(m.ts).atZone(ZoneId.systemDefault()).format(TIME_FMT) + " · " + m.channel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(m.text, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } }
+    )
+}
+
+private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+
 private fun formatDate(iso: String?): String? = iso?.let {
-    runCatching { Instant.parse(it).atZone(ZoneId.systemDefault()).toLocalDate().toString() }.getOrNull()
+    runCatching { Instant.parse(it).atZone(ZoneId.systemDefault()).toLocalDate().format(DATE_FMT) }.getOrNull()
+}
+
+/**
+ * Строка инфо: иконки вместо слов. Фолловеры всегда первые, сразу за ними — показатель,
+ * по которому выбрана сортировка (для «фолловеры» — дата регистрации), затем остальное.
+ */
+@Composable
+private fun InfoLine(v: Viewer, mode: SortMode, showChannel: Boolean, sizeSp: Float, color: androidx.compose.ui.graphics.Color) {
+    class Item(val key: SortMode?, val icon: ImageVector, val text: String, val desc: String)
+    val items = buildList {
+        formatDate(v.createdAt)?.let { add(Item(SortMode.DATE, Icons.Default.DateRange, it, "Дата регистрации")) }
+        if (v.msgCount > 0) add(Item(SortMode.MSGS, Icons.Default.Email, v.msgCount.toString(), "Сообщений"))
+        add(
+            if (v.source == Source.CHAT) Item(SortMode.SOURCE, Icons.Default.Create, "", "Из чата")
+            else Item(SortMode.SOURCE, Icons.Default.List, "", "Из списка")
+        )
+        if (v.moved) add(Item(null, Icons.Default.ArrowForward, "", "Перешёл"))
+        if (showChannel) add(Item(null, Icons.Default.PlayArrow, v.channel, "Канал"))
+    }
+    // Выбранный показатель — сразу после фолловеров; при сортировке по фолловерам — дата.
+    val first = if (mode == SortMode.FOLLOWERS) SortMode.DATE else mode
+    val ordered = items.sortedBy { if (it.key == first) 0 else 1 }
+    val iconDp = (sizeSp + 2f).dp
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Person, contentDescription = "Фолловеры", tint = color, modifier = Modifier.size(iconDp))
+            Text(
+                v.followers?.let { formatCount(it) } ?: "…",
+                fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.15f).sp, color = color, maxLines = 1
+            )
+        }
+        ordered.forEach { it ->
+            val last = it.text.isNotEmpty() && it.icon == Icons.Default.PlayArrow
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = if (last) Modifier.weight(1f, fill = false) else Modifier
+            ) {
+                Icon(it.icon, contentDescription = it.desc, tint = color, modifier = Modifier.size(iconDp))
+                if (it.text.isNotEmpty()) Text(
+                    it.text, fontSize = sizeSp.sp, lineHeight = (sizeSp * 1.15f).sp, color = color,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }
 
 @Composable

@@ -16,6 +16,7 @@ class IrcParserTest {
         assertEquals("Vasya", msg.displayName)
         assertEquals("111", msg.roomId)
         assertEquals("222", msg.sourceRoomId)
+        assertEquals("hello", msg.text)
     }
 
     @Test fun parsesCommandWithoutTagsAndPrefix() {

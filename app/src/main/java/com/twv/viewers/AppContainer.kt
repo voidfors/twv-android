@@ -12,6 +12,7 @@ import com.twv.viewers.data.GqlClient
 import com.twv.viewers.data.GqlStreamsApi
 import com.twv.viewers.data.IrcClientImpl
 import com.twv.viewers.data.MetaDb
+import com.twv.viewers.data.RoomMessageLog
 import com.twv.viewers.data.RoomMetaCache
 import com.twv.viewers.data.SettingsStore
 import kotlinx.coroutines.CoroutineScope
@@ -30,12 +31,15 @@ class AppContainer(context: Context) {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    private val db = Room.databaseBuilder(context, MetaDb::class.java, "meta.db").build()
+    private val db = Room.databaseBuilder(context, MetaDb::class.java, "meta.db")
+        .fallbackToDestructiveMigration() // meta — только кэш
+        .build()
 
     val gql: TwitchGql = GqlClient(http)
     val irc: IrcClient = IrcClientImpl(http)
     val streams: StreamsApi = GqlStreamsApi(http)
     val metaCache: RoomMetaCache = RoomMetaCache(db.dao())
+    val messageLog: RoomMessageLog = RoomMessageLog(db.chatDao())
     val settings: SettingsStore = DataStoreSettings(context.applicationContext)
     val notifier: FavoriteNotifier = FavoriteNotifier(context.applicationContext)
     val sync: SyncManager = SyncManager(
@@ -50,6 +54,7 @@ class TwvApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container.sync.start()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { container.messageLog.clearAll() // остатки от прошлого запуска }
         // Прежние общие теги главной → вкладка «Теги» (один раз; дальше теги задаются во вкладках).
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { container.settings.migrateLegacyTags() }
     }

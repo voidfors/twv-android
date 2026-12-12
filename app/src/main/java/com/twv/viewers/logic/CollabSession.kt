@@ -26,7 +26,8 @@ class CollabSession(
     private val clock: () -> Long = System::currentTimeMillis,
     private val pollIntervalMs: Long = POLL_INTERVAL_MS,
     private val onNewViewer: (Viewer) -> Unit = {},
-    private val showOwner: () -> Boolean = { false }
+    private val showOwner: () -> Boolean = { false },
+    private val messageLog: com.twv.viewers.MessageLog? = null
 ) {
     private val lock = Any()
     private val engines = LinkedHashMap<String, ViewersEngine>()
@@ -61,7 +62,8 @@ class CollabSession(
                 siblings = { synchronized(lock) { engines.values.toList() } },
                 pollIntervalMs = pollIntervalMs,
                 onNewViewer = onNewViewer,
-                showOwner = showOwner
+                showOwner = showOwner,
+                messageLog = messageLog
             )
             engines[login] = engine
             _channels.value = _channels.value + login
