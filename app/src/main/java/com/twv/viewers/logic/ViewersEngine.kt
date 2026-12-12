@@ -41,13 +41,9 @@ class ViewersEngine(
      * зрителей Twitch или пишет в чат), он попадает в список. По умолчанию скрыт, как раньше.
      */
     private val showOwner: () -> Boolean = { false },
-<<<<<<< HEAD
     private val messageLog: com.twv.viewers.MessageLog? = null,
     /** Число проходов отсутствия до затемнения; удаляется на следующем проходе после затемнения. */
     private val fadeAfterMisses: () -> Int = { DEFAULT_FADE_AFTER_MISSES }
-=======
-    private val messageLog: com.twv.viewers.MessageLog? = null
->>>>>>> 093d54a6e94396cd0aea154b38286fb254f7a323
 ) {
     val channel: String = login.lowercase()
 

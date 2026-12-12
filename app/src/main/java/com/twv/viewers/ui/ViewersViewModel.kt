@@ -47,7 +47,6 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
     private val session = CollabSession(
         gql = c.gql, cache = c.metaCache, irc = c.irc, scope = viewModelScope,
         chatEnabled = { chatOn }, onNewViewer = alerts::onNew,
-<<<<<<< HEAD
         showOwner = { showOwnerOn }, messageLog = c.messageLog,
         fadeAfterMisses = { fadeMisses }
     )
@@ -55,11 +54,6 @@ class ViewersViewModel(private val c: AppContainer, firstChannel: String) : View
     val fadeAfter: StateFlow<Int> = c.settings.fadeAfterMisses
         .stateIn(viewModelScope, SharingStarted.Eagerly, com.twv.viewers.DEFAULT_FADE_AFTER_MISSES)
 
-=======
-        showOwner = { showOwnerOn }, messageLog = c.messageLog
-    )
-
->>>>>>> 093d54a6e94396cd0aea154b38286fb254f7a323
     suspend fun history(login: String) = c.messageLog.history(login.lowercase())
     private val filter = MutableStateFlow(ViewerFilter())
 

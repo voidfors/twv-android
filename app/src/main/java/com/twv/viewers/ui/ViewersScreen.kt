@@ -90,10 +90,7 @@ fun ViewersScreen(vm: ViewersViewModel, onBack: () -> Unit, pip: Boolean = false
     val ui by vm.ui.collectAsState()
     val chat by vm.chatEnabled.collectAsState()
     var addDialog by remember { mutableStateOf(false) }
-<<<<<<< HEAD
     val fadeAfter by vm.fadeAfter.collectAsState()
-=======
->>>>>>> 093d54a6e94396cd0aea154b38286fb254f7a323
     var historyFor by remember { mutableStateOf<Viewer?>(null) }
     var showChart by remember { mutableStateOf(false) }
 
@@ -111,11 +108,7 @@ fun ViewersScreen(vm: ViewersViewModel, onBack: () -> Unit, pip: Boolean = false
                 items(ui.shown) { v ->
                     PipRow(
                         v = v, favorite = v.login.lowercase() in ui.filter.watched,
-<<<<<<< HEAD
                         showChannel = ui.channels.size > 1, height = rowH, mode = ui.filter.mode, fadeAfter = fadeAfter
-=======
-                        showChannel = ui.channels.size > 1, height = rowH, mode = ui.filter.mode
->>>>>>> 093d54a6e94396cd0aea154b38286fb254f7a323
                     )
                 }
             }
@@ -232,11 +225,7 @@ fun ViewersScreen(vm: ViewersViewModel, onBack: () -> Unit, pip: Boolean = false
                 items(ui.shown) { v ->
                     ViewerRow(
                         v = v, favorite = v.login.lowercase() in favs,
-<<<<<<< HEAD
                         showChannel = ui.channels.size > 1, mode = ui.filter.mode, fadeAfter = fadeAfter,
-=======
-                        showChannel = ui.channels.size > 1, mode = ui.filter.mode,
->>>>>>> 093d54a6e94396cd0aea154b38286fb254f7a323
                         onFavorite = { vm.toggleFavorite(v) },
                         onClick = { historyFor = v }
                     )
@@ -260,13 +249,8 @@ fun ViewersScreen(vm: ViewersViewModel, onBack: () -> Unit, pip: Boolean = false
 
 /** Компактная строка для картинки в картинке: аватар, ник, иконка + число фолловеров (2K), остальное. */
 @Composable
-<<<<<<< HEAD
 private fun PipRow(v: Viewer, favorite: Boolean, showChannel: Boolean, height: Dp, mode: SortMode, fadeAfter: Int) {
     val dim = if (v.missedPasses >= fadeAfter) 0.6f else 1f
-=======
-private fun PipRow(v: Viewer, favorite: Boolean, showChannel: Boolean, height: Dp, mode: SortMode) {
-    val dim = if (v.missedPasses > 0) 0.6f else 1f
->>>>>>> 093d54a6e94396cd0aea154b38286fb254f7a323
     val name = v.displayName.ifEmpty { v.login }
     val nameSp = (height.value * 0.36f).coerceIn(7f, 13f)
     val infoSp = nameSp * 0.82f
@@ -296,11 +280,7 @@ private fun PipRow(v: Viewer, favorite: Boolean, showChannel: Boolean, height: D
 
 @Composable
 private fun ViewerRow(
-<<<<<<< HEAD
     v: Viewer, favorite: Boolean, showChannel: Boolean, onFavorite: (() -> Unit)?, mode: SortMode, fadeAfter: Int, compact: Boolean = false, onClick: (() -> Unit)? = null
-=======
-    v: Viewer, favorite: Boolean, showChannel: Boolean, onFavorite: (() -> Unit)?, mode: SortMode, compact: Boolean = false, onClick: (() -> Unit)? = null
->>>>>>> 093d54a6e94396cd0aea154b38286fb254f7a323
 ) {
     // «Ушедшие» (первый пропуск прохода) приглушаются, но остаются читаемыми.
     val dim = if (v.missedPasses >= fadeAfter) 0.6f else 1f
