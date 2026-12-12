@@ -49,4 +49,25 @@ class FavoriteChannelsApiTest {
         assertTrue(api.fetchLiveChannels(emptyList()).isEmpty())
         assertEquals(0, server.requestCount)
     }
+
+    @Test fun manyChannelsAreSplitIntoChunksAndPartialFailureIsTolerated() = runBlocking {
+        val logins = (1..15).map { "ch$it" }
+        // первая пачка (10) падает, вторая (5) отвечает
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(
+            MockResponse().setBody(
+                """{"data":{"u0":{"login":"ch11","displayName":"Ch11","profileImageURL":null,
+                  "stream":{"title":"T","viewersCount":7,"previewImageURL":null,"game":null}}}}"""
+            )
+        )
+        val live = api.fetchLiveChannels(logins)
+        assertEquals(2, server.requestCount)
+        assertEquals(listOf("ch11"), live.map { it.login })
+    }
+
+    @Test fun allChunksFailingThrowsReadableError() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(500))
+        val e = runCatching { api.fetchLiveChannels(listOf("a")) }.exceptionOrNull()
+        assertTrue(e is com.twv.viewers.data.StreamsException)
+    }
 }

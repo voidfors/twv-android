@@ -159,7 +159,18 @@ fun StreamsScreen(vm: StreamsViewModel, onOpen: (String) -> Unit, onManual: () -
                     StreamRow(s, favorite = true, onOpen = onOpen, onFavorite = { vm.toggleFavorite(s.login) })
                 }
             } else if (showFavTab && ui.error == null) {
-                if (ui.favorites.isEmpty()) {
+                if (ui.favError != null) {
+                    item(key = "fav-error") {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Не удалось проверить избранные: ${ui.favError}", color = MaterialTheme.colorScheme.error)
+                            Button(onClick = vm::refreshFavorites) { Text("Повторить") }
+                        }
+                    }
+                } else if (ui.favorites.isEmpty()) {
                     item(key = "fav-none") {
                         Text(
                             "Избранных каналов пока нет. Откройте «Онлайн» и отметьте канал звездой.",

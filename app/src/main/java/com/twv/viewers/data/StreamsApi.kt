@@ -43,15 +43,25 @@ class GqlStreamsApi(
     override suspend fun fetchLiveChannels(logins: List<String>): List<StreamItem> {
         val clean = logins.map { it.trim().removePrefix("@").lowercase() }.filter { it.isNotEmpty() }.distinct().take(40)
         if (clean.isEmpty()) return emptyList()
-        return try {
-            liveByLogins(clean)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: StreamsException) {
-            throw e
-        } catch (e: Exception) {
-            throw StreamsException(e.message ?: e.javaClass.simpleName, e)
+        // Пачками по 10: один тяжёлый запрос с десятками алиасов мог целиком отклоняться Twitch.
+        // Сбой отдельной пачки не прячем: если не удалась ни одна — ошибка, иначе отдаём найденное.
+        val out = ArrayList<StreamItem>()
+        var ok = 0
+        var failure: Exception? = null
+        for (chunk in clean.chunked(LIVE_CHUNK)) {
+            try {
+                out.addAll(liveByLogins(chunk)); ok++
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e
+            }
         }
+        if (ok == 0 && failure != null) {
+            throw if (failure is StreamsException) failure
+            else StreamsException(failure.message ?: failure.javaClass.simpleName, failure)
+        }
+        return out
     }
 
     /** Один запрос с алиасами u0, u1, … — по user(login:) на каждый канал. */
@@ -96,7 +106,7 @@ class GqlStreamsApi(
 
     /**
      * Без лимитов — одна страница в [pageSize] стримов, как раньше. С лимитами онлайна/фолловеров
-     * просматриваем до [MAX_SCAN_REQUESTS] страниц по [SCAN_PAGE_SIZE] и отдаём [pageSize] подходящих;
+     * просматриваем до [MAX_SCAN_REQUESTS] страниц по [SCAN_PAGE_SIZE] (у Twitch first ≤ 30) и отдаём [pageSize] подходящих;
      * курсор указывает на последний просмотренный стрим, поэтому «Ещё» продолжает с того же места.
      * Список идёт по убыванию зрителей, так что при minViewers просмотр можно закончить, дойдя до порога.
      */
@@ -205,8 +215,10 @@ class GqlStreamsApi(
             "broadcaster { login displayName profileImageURL(width: 150) }",
             "broadcaster { login displayName profileImageURL(width: 150) followers { totalCount } }"
         )
-        private const val SCAN_PAGE_SIZE = 100
-        private const val MAX_SCAN_REQUESTS = 5
+        /** Twitch принимает first от 1 до 30. */
+        private const val SCAN_PAGE_SIZE = 30
+        private const val LIVE_CHUNK = 10
+        private const val MAX_SCAN_REQUESTS = 15
         private const val USER_FIELDS = """login displayName profileImageURL(width: 150)
     stream { title viewersCount previewImageURL(width: 320, height: 180) game { displayName } }"""
         const val USER_QUERY = """query UserStream(${'$'}login: String!) {

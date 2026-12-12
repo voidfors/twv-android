@@ -123,8 +123,8 @@ class StreamsApiTest {
         val page = api.fetchStreams(null, null, StreamFilter(minViewers = 100, maxViewers = 400))
         assertEquals(listOf("b"), page.items.map { it.login })
         assertNull(page.nextCursor)
-        // с лимитами берётся большая страница просмотра
-        assertEquals(100, JSONObject(server.takeRequest().body.readUtf8()).getJSONObject("variables").getInt("first"))
+        // с лимитами берётся максимальная для Twitch страница просмотра (first ≤ 30)
+        assertEquals(30, JSONObject(server.takeRequest().body.readUtf8()).getJSONObject("variables").getInt("first"))
     }
 
     @Test fun limitedScanContinuesAcrossPagesAndKeepsCursor() = runBlocking {

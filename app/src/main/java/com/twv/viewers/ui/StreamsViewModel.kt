@@ -41,7 +41,9 @@ data class StreamsUi(
     val tabs: List<StreamTab> = emptyList(),
     val languages: Set<String> = emptySet(),
     /** Избранные хотя бы раз проверены — чтобы не мигало «никто не в эфире» до первого ответа. */
-    val favLoaded: Boolean = false
+    val favLoaded: Boolean = false,
+    /** Не удалось проверить, кто из избранных в эфире (текст ошибки). */
+    val favError: String? = null
 ) {
     val onFavoritesTab: Boolean get() = selected == TAB_FAVORITES
 }
@@ -124,22 +126,24 @@ class StreamsViewModel(
         viewModelScope.launch { settings.toggleFavoriteChannel(login) }
     }
 
-    /** Обновить, кто из избранных в эфире. Ошибка сети не стирает прошлый результат. */
+    /** Обновить, кто из избранных в эфире. Ошибка не стирает прошлый результат, но показывается. */
     fun refreshFavorites() {
         favJob?.cancel()
         val favs = _ui.value.favorites
         if (favs.isEmpty()) {
-            _ui.update { it.copy(liveFavorites = emptyList(), favLoaded = true) }
+            _ui.update { it.copy(liveFavorites = emptyList(), favLoaded = true, favError = null) }
             return
         }
+        // Пока идёт проверка — не утверждаем «никто не в эфире».
+        _ui.update { it.copy(favLoaded = false, favError = null) }
         favJob = viewModelScope.launch {
             try {
                 val live = api.fetchLiveChannels(favs.toList())
-                _ui.update { it.copy(liveFavorites = live.sortedByDescending { s -> s.viewers }, favLoaded = true) }
+                _ui.update { it.copy(liveFavorites = live.sortedByDescending { s -> s.viewers }, favLoaded = true, favError = null) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // оставляем то, что уже показано
+                _ui.update { it.copy(favLoaded = true, favError = e.message ?: "неизвестная ошибка") }
             }
         }
     }
